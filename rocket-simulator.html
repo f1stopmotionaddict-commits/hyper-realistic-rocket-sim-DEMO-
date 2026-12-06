@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RocketLab 3D Flight Computer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #0b1522; color: #eaf2fb; }
+  #app { width: min(1400px, 100%); margin: 0 auto; padding: clamp(12px, 2vw, 24px); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: clamp(22px, 4vw, 32px); margin: 0; }
+  h2 { font-size: 14px; letter-spacing: 1px; color: #8fcfff; margin: 0 0 12px; }
+  h3 { margin: 14px 0 6px; }
+  button { border: 0; border-radius: 7px; padding: 10px 13px; background: #2478b9; color: white; font-weight: bold; cursor: pointer; }
+  button:hover { background: #1a5f94; }
+  .panel { background: #122237; border: 1px solid #263e58; border-radius: 12px; padding: 14px; min-width: 0; }
+  #settings, #builder { display: none; background: #17283b; border: 1px solid #314b66; border-radius: 12px; padding: 14px; margin-bottom: 16px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  #viewport { width: 100%; height: 480px; background: #152b42; border-radius: 8px; overflow: hidden; position: relative; }
+  textarea { display: block; box-sizing: border-box; width: 100%; max-width: 100%; padding: 11px; border: 1px solid #49647f; border-radius: 8px; background: #091827; color: #eaf2fb; font-family: Consolas, monospace; font-size: 13px; line-height: 1.45; resize: vertical; }
+  #commandInput { height: 112px; }
+  #codeEditor { height: 220px; }
+  #programOutput { background: #0f2032; padding: 12px; border-radius: 8px; overflow-wrap: anywhere; min-height: 60px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; align-items: center; }
+  label { display: block; margin: 8px 0 5px; }
+  select { max-width: 180px; padding: 8px; border-radius: 6px; background: #f5f8fc; color: #17283b; }
+  input[type=range] { width: min(280px, 100%); }
+  input[type=color] { width: 50px; height: 32px; border: none; border-radius: 4px; cursor: pointer; }
+  input[type=password] { padding: 8px; border-radius: 6px; border: 1px solid #49647f; background: #091827; color: #eaf2fb; width: 160px; }
+  #propellantReadout { color: #8fcfff; margin: 4px 0 0; }
+  .note { color: #aebfd0; font-size: 12px; line-height: 1.4; }
+  #telemetry { position: absolute; top: 15px; left: 15px; background: rgba(10,25,45,0.88); padding: 12px 14px; border-radius: 10px; font-size: 13px; min-width: 230px; pointer-events: none; }
+  #eventLog { position: absolute; top: 15px; right: 15px; background: rgba(10,25,45,0.75); padding: 10px 12px; border-radius: 8px; font-size: 12px; max-width: 220px; pointer-events: none; }
+  .builder-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .builder-row label { width: 110px; margin: 0; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🚀 RocketLab Flight Computer</h1>
+    <div class="row" style="margin:0">
+      <button id="builderBtn">🛠 Build Rocket</button>
+      <button id="settingsBtn">⚙ Settings</button>
+    </div>
+  </header>
+
+  <div id="builder">
+    <h3>Rocket Builder</h3>
+    <p class="note">Adjust the sliders and colors. Click Apply Design to update the 3D rocket.</p>
+    <div class="builder-row"><label>Body length</label><input type="range" id="bodyLength" min="2" max="6" step="0.1" value="3.6"><span id="bodyLengthVal">3.6</span></div>
+    <div class="builder-row"><label>Body diameter</label><input type="range" id="bodyDiam" min="0.2" max="0.6" step="0.01" value="0.28"><span id="bodyDiamVal">0.28</span></div>
+    <div class="builder-row"><label>Nose length</label><input type="range" id="noseLength" min="0.6" max="2" step="0.1" value="1.2"><span id="noseLengthVal">1.2</span></div>
+    <div class="builder-row"><label>Fin count</label><input type="range" id="finCount" min="3" max="6" step="1" value="4"><span id="finCountVal">4</span></div>
+    <div class="builder-row"><label>Fin height</label><input type="range" id="finHeight" min="0.4" max="1.4" step="0.1" value="0.8"><span id="finHeightVal">0.8</span></div>
+    <div class="builder-row"><label>Body color</label><input type="color" id="bodyColor" value="#f5f5fa"></div>
+    <div class="builder-row"><label>Nose color</label><input type="color" id="noseColor" value="#c8102e"></div>
+    <div class="builder-row"><label>Fin color</label><input type="color" id="finColor" value="#1a1a24"></div>
+    <div class="builder-row" style="margin-top:12px"><label>Material</label>
+      <select id="materialSelect" style="max-width:180px">
+        <option value="cardboard">Cardboard / wood (18 G)</option>
+        <option value="fiberglass">Fiberglass (35 G)</option>
+        <option value="carbon" selected>Carbon fiber (55 G)</option>
+        <option value="titanium">Titanium alloy (80 G)</option>
+      </select>
+    </div>
+    <p class="note" id="materialNote">Carbon fiber — limit: 55 G</p>
+    <button id="applyRocket" style="margin-top:10px">Apply Design</button>
+  </div>
+
+  <div id="settings">
+    <h3>Simulator settings</h3>
+    <label>Simulation speed</label>
+    <select id="speedSelect">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+      <option value="8">8×</option>
+      <option value="16">16×</option>
+    </select>
+    <h3 style="margin-top:18px">Motor settings</h3>
+    <p class="note">Approximate Estes-style motor classes. Thrust, burn time, and propellant mass scale with class and fill percentage.</p>
+    <label>Motor class preset</label>
+    <select id="motorClassSelect"></select>
+    <label>Propellant fill</label>
+    <input type="range" id="propellantSlider" min="20" max="100" value="65" step="5">
+    <p id="propellantReadout">Class A · 65% fill</p>
+    <label style="margin-top:12px"><input type="checkbox" id="telemetryToggle" checked> Show telemetry overlay</label>
+    <h3 style="margin-top:18px">Wind & Turbulence</h3>
+    <label>Wind speed (m/s)</label>
+    <input type="range" id="windSpeed" min="0" max="15" step="0.5" value="0">
+    <span id="windSpeedVal">0</span>
+    <label>Wind direction (°)</label>
+    <input type="range" id="windDir" min="0" max="360" step="5" value="0">
+    <span id="windDirVal">0</span>
+    <label>Turbulence intensity</label>
+    <input type="range" id="turbulence" min="0" max="10" step="0.5" value="2">
+    <span id="turbulenceVal">2</span>
+  </div>
+
+  <p style="color:#b9c9d9; margin:0 0 16px">Educational flight simulator with improved physics. Not a substitute for OpenRocket or professional analysis. Drag the mouse to orbit the rocket.</p>
+
+  <div class="layout">
+    <div>
+      <div class="panel">
+        <h2>SIMULATOR</h2>
+        <div id="viewport"></div>
+        <div class="row">
+          <button id="testBtn">▶ TEST FLIGHT</button>
+          <button id="pauseBtn">Ⅱ PAUSE / RESUME</button>
+          <button id="resetBtn">↺ RESET</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="panel">
+        <h2>FLIGHT SEQUENCE EDITOR</h2>
+        <p style="margin:0 0 8px; color:#c8d7e6">Type your instructions here:</p>
+        <textarea id="commandInput">Launch, at apogee deploy drag parachute, deploy main parachute at 500 feet.</textarea>
+        <div class="row">
+          <button id="compileBtn">COMPILE PROGRAM</button>
+        </div>
+        <h3>Compiled sequence</h3>
+        <div id="programOutput">Your compiled instructions will appear here.</div>
+        <h3>Generated JavaScript</h3>
+        <p class="note">This is an editable preview. The simulator runs the compiled instructions.</p>
+        <textarea id="codeEditor" spellcheck="false"></textarea>
+      </div>
+    </div>
+  </div>
+  <p style="color:#91a6bb; font-size:13px; margin-top:12px">Keyboard: Space = launch, P = pause, R = reset. Disabled while typing.</p>
+
+  <div class="panel" style="margin-top:16px">
+    <h2>TELEMETRY GRAPH</h2>
+    <canvas id="graph" width="800" height="180" style="width:100%; height:auto; background:#0f2032; border-radius:8px; display:block"></canvas>
+    <p class="note">Blue = altitude, Orange = speed, Green = pressure, Pink = G-force. Structural limit depends on material.</p>
+  </div>
+
+  <div class="panel" style="margin-top:16px">
+    <h2>SHARED NOTES</h2>
+    <p class="note">Enter the passcode to edit notes for other people. Notes are stored in this browser only.</p>
+    <div class="row">
+      <input type="password" id="notesPass" placeholder="Passcode">
+      <button id="notesUnlock">Unlock</button>
+    </div>
+    <textarea id="notesArea" style="height:100px; margin-top:8px" placeholder="Notes appear here after unlock…" disabled></textarea>
+    <div id="notesStatus" class="note" style="margin-top:6px"></div>
+  </div>
+</div>
+
+<script>
+const G0 = 9.80665;
+const R_SPEC = 287.05;
+const NOTES_PASS = 'rocketlab';
+
+const MATERIALS = {
+  cardboard:  { name: 'Cardboard / wood', maxG: 18, density: 0.7 },
+  fiberglass: { name: 'Fiberglass',       maxG: 35, density: 1.8 },
+  carbon:     { name: 'Carbon fiber',     maxG: 55, density: 1.6 },
+  titanium:   { name: 'Titanium alloy',   maxG: 80, density: 4.5 }
+};
+
+const MOTOR_DATA = {
+  A: { thrust: 2.5,  burn: 0.5,  propMass: 0.003 },
+  B: { thrust: 5,    burn: 0.7,  propMass: 0.006 },
+  C: { thrust: 10,   burn: 1.0,  propMass: 0.012 },
+  D: { thrust: 20,   burn: 1.4,  propMass: 0.025 },
+  E: { thrust: 30,   burn: 1.8,  propMass: 0.040 },
+  F: { thrust: 50,   burn: 2.2,  propMass: 0.080 },
+  G: { thrust: 80,   burn: 2.6,  propMass: 0.120 },
+  H: { thrust: 120,  burn: 3.0,  propMass: 0.200 },
+  I: { thrust: 180,  burn: 3.5,  propMass: 0.350 },
+  J: { thrust: 280,  burn: 4.0,  propMass: 0.600 },
+  K: { thrust: 450,  burn: 4.5,  propMass: 1.000 },
+  L: { thrust: 700,  burn: 5.0,  propMass: 1.800 },
+  M: { thrust: 1100, burn: 5.5,  propMass: 3.000 },
+  N: { thrust: 1800, burn: 6.0,  propMass: 5.000 }
+};
+
+function atmosphere(alt) {
+  const T = Math.max(216.65, 288.15 - 0.0065 * alt);
+  const p = 101325 * Math.pow(1 - 0.0065 * alt / 288.15, 5.2561);
+  const rho = p / (R_SPEC * T);
+  const a = Math.sqrt(1.4 * R_SPEC * T);
+  return { T, p, rho: Math.max(0.01, rho), a };
+}
+
+function cdMach(mach, parachute) {
+  if (parachute === 'main') return 1.6;
+  if (parachute === 'drogue') return 1.0;
+  if (mach < 0.8) return 0.35 + 0.1 * mach * mach;
+  if (mach < 1.2) return 0.45 + 0.4 * (mach - 0.8);
+  return 0.55 + 0.1 * Math.min(1, mach - 1.2);
+}
+
+const viewport = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(viewport.clientWidth || 800, viewport.clientHeight || 480);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x419bdc);
+scene.fog = new THREE.Fog(0x419bdc, 80, 400);
+
+const camera = new THREE.PerspectiveCamera(50, (viewport.clientWidth || 800) / (viewport.clientHeight || 480), 0.1, 2000);
+camera.position.set(0, 8, 18);
+
+// Simple orbit controller (no external OrbitControls dependency)
+let orbitTheta = 0;
+let orbitPhi = 0.4;
+let orbitDist = 18;
+let dragging = false;
+let lastX = 0, lastY = 0;
+
+viewport.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener('mouseup', () => dragging = false);
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  orbitTheta -= (e.clientX - lastX) * 0.008;
+  orbitPhi = Math.max(0.1, Math.min(1.4, orbitPhi + (e.clientY - lastY) * 0.006));
+  lastX = e.clientX; lastY = e.clientY;
+});
+viewport.addEventListener('wheel', e => {
+  e.preventDefault();
+  orbitDist = Math.max(4, Math.min(80, orbitDist + e.deltaY * 0.02));
+}, { passive: false });
+
+function updateCameraOrbit() {
+  const target = rocket.position;
+  camera.position.x = target.x + Math.sin(orbitTheta) * Math.cos(orbitPhi) * orbitDist;
+  camera.position.y = target.y + Math.sin(orbitPhi) * orbitDist;
+  camera.position.z = target.z + Math.cos(orbitTheta) * Math.cos(orbitPhi) * orbitDist;
+  camera.lookAt(target);
+}
+
+function resizeRenderer() {
+  const w = viewport.clientWidth || 800;
+  const h = viewport.clientHeight || 480;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+setTimeout(resizeRenderer, 100);
+
+scene.add(new THREE.HemisphereLight(0x87ceeb, 0x3a5a30, 0.7));
+const sun = new THREE.DirectionalLight(0xfff5e0, 1.4);
+sun.position.set(40, 60, 20);
+sun.castShadow = true;
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x5b9153 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+scene.add(new THREE.GridHelper(80, 20, 0x3a6a3a, 0x2a5a2a));
+
+const rocketGroup = new THREE.Group();
+scene.add(rocketGroup);
+
+let rocketMesh = null;
+let parachuteGroup = null;
+
+const rocketDesign = {
+  bodyLength: 3.6,
+  bodyDiam: 0.28,
+  noseLength: 1.2,
+  finCount: 4,
+  finHeight: 0.8,
+  bodyColor: 0xf5f5fa,
+  noseColor: 0xc8102e,
+  finColor: 0x1a1a24
+};
+
+const rocket = {
+  position: new THREE.Vector3(0, 0.6, 0),
+  velocity: new THREE.Vector3(0, 0, 0),
+  quaternion: new THREE.Quaternion(),
+  dryMass: 0.35
+};
+
+let selectedMaterial = 'carbon';
+
+function getMaxG() {
+  return MATERIALS[selectedMaterial]?.maxG || 31;
+}
+
+document.getElementById('materialSelect').onchange = e => {
+  selectedMaterial = e.target.value;
+  const m = MATERIALS[selectedMaterial];
+  document.getElementById('materialNote').textContent = `${m.name} — limit: ${m.maxG} G`;
+};
+
+function createRocket() {
+  if (rocketMesh) rocketGroup.remove(rocketMesh);
+  if (parachuteGroup) rocketGroup.remove(parachuteGroup);
+
+  const g = new THREE.Group();
+  const r = rocketDesign.bodyDiam;
+
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(r, r + 0.02, rocketDesign.bodyLength, 32),
+    new THREE.MeshStandardMaterial({ color: rocketDesign.bodyColor, roughness: 0.4 })
+  );
+  body.position.y = rocketDesign.bodyLength / 2 + 0.2;
+  body.castShadow = true;
+  g.add(body);
+
+  const nose = new THREE.Mesh(
+    new THREE.ConeGeometry(r, rocketDesign.noseLength, 32),
+    new THREE.MeshStandardMaterial({ color: rocketDesign.noseColor })
+  );
+  nose.position.y = rocketDesign.bodyLength + 0.2 + rocketDesign.noseLength / 2;
+  nose.castShadow = true;
+  g.add(nose);
+
+  const nozzle = new THREE.Mesh(
+    new THREE.CylinderGeometry(r * 0.5, r * 0.75, 0.3, 16),
+    new THREE.MeshStandardMaterial({ color: 0x333340, metalness: 0.6 })
+  );
+  nozzle.position.y = 0.15;
+  g.add(nozzle);
+
+  for (let i = 0; i < rocketDesign.finCount; i++) {
+    const fin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, rocketDesign.finHeight, r * 1.4),
+      new THREE.MeshStandardMaterial({ color: rocketDesign.finColor })
+    );
+    const a = (i / rocketDesign.finCount) * Math.PI * 2;
+    fin.position.set(Math.cos(a) * (r + 0.08), rocketDesign.finHeight / 2 + 0.3, Math.sin(a) * (r + 0.08));
+    fin.rotation.y = -a;
+    fin.castShadow = true;
+    g.add(fin);
+  }
+
+  rocketMesh = g;
+  rocketGroup.add(rocketMesh);
+
+  parachuteGroup = new THREE.Group();
+  const canopy = new THREE.Mesh(
+    new THREE.SphereGeometry(2.2, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xff4422, side: THREE.DoubleSide, roughness: 0.6 })
+  );
+  canopy.position.y = 2.0;
+  parachuteGroup.add(canopy);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const pts = [
+      new THREE.Vector3(Math.cos(a) * 2.0, 2.0, Math.sin(a) * 2.0),
+      new THREE.Vector3(0, 0.2, 0)
+    ];
+    parachuteGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+  }
+  parachuteGroup.visible = false;
+  rocketGroup.add(parachuteGroup);
+
+  updateVisual();
+}
+
+function updateVisual() {
+  if (rocketMesh) {
+    rocketMesh.position.copy(rocket.position);
+    rocketMesh.quaternion.copy(rocket.quaternion);
+  }
+  if (parachuteGroup) {
+    parachuteGroup.position.copy(rocket.position);
+    parachuteGroup.position.y += rocketDesign.bodyLength + 2.2;
+  }
+}
+
+createRocket();
+
+function updateBuilderLabels() {
+  document.getElementById('bodyLengthVal').textContent = rocketDesign.bodyLength.toFixed(1);
+  document.getElementById('bodyDiamVal').textContent = rocketDesign.bodyDiam.toFixed(2);
+  document.getElementById('noseLengthVal').textContent = rocketDesign.noseLength.toFixed(1);
+  document.getElementById('finCountVal').textContent = rocketDesign.finCount;
+  document.getElementById('finHeightVal').textContent = rocketDesign.finHeight.toFixed(1);
+}
+
+document.getElementById('bodyLength').oninput = e => { rocketDesign.bodyLength = +e.target.value; updateBuilderLabels(); };
+document.getElementById('bodyDiam').oninput = e => { rocketDesign.bodyDiam = +e.target.value; updateBuilderLabels(); };
+document.getElementById('noseLength').oninput = e => { rocketDesign.noseLength = +e.target.value; updateBuilderLabels(); };
+document.getElementById('finCount').oninput = e => { rocketDesign.finCount = +e.target.value; updateBuilderLabels(); };
+document.getElementById('finHeight').oninput = e => { rocketDesign.finHeight = +e.target.value; updateBuilderLabels(); };
+document.getElementById('bodyColor').oninput = e => rocketDesign.bodyColor = parseInt(e.target.value.slice(1), 16);
+document.getElementById('noseColor').oninput = e => rocketDesign.noseColor = parseInt(e.target.value.slice(1), 16);
+document.getElementById('finColor').oninput = e => rocketDesign.finColor = parseInt(e.target.value.slice(1), 16);
+document.getElementById('applyRocket').onclick = createRocket;
+
+document.getElementById('builderBtn').onclick = () => {
+  const b = document.getElementById('builder');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+  document.getElementById('settings').style.display = 'none';
+};
+document.getElementById('settingsBtn').onclick = () => {
+  const s = document.getElementById('settings');
+  s.style.display = s.style.display === 'none' ? 'block' : 'none';
+  document.getElementById('builder').style.display = 'none';
+};
+
+let events = [];
+let flying = false;
+let paused = false;
+let recoveryArmed = false;
+let altitude = 0;
+let velocityY = 0;
+let elapsed = 0;
+let apogeeReached = false;
+let maxAltitude = 0;
+let flightLog = [];
+let flightHistory = [];
+let drogueDeployed = false;
+let mainDeployed = false;
+let programValid = false;
+let simulationSpeed = 1;
+let selectedMotorClass = 'A';
+let virtualPropellantPercent = 65;
+let showTelemetry = true;
+let windSpeed = 0;
+let windDir = 0;
+let turbulence = 2;
+let currentG = 1;
+let exploded = false;
+let propellantLeft = 0;
+let totalPropellant = 0;
+let currentMass = rocket.dryMass;
+let mach = 0;
+let pressureHpa = 1013;
+
+document.getElementById('windSpeed').oninput = e => { windSpeed = +e.target.value; document.getElementById('windSpeedVal').textContent = windSpeed.toFixed(1); };
+document.getElementById('windDir').oninput = e => { windDir = +e.target.value; document.getElementById('windDirVal').textContent = windDir; };
+document.getElementById('turbulence').oninput = e => { turbulence = +e.target.value; document.getElementById('turbulenceVal').textContent = turbulence.toFixed(1); };
+
+const motorSelect = document.getElementById('motorClassSelect');
+for (const letter of 'ABCDEFGHIJKLMN') {
+  motorSelect.add(new Option('Class ' + letter, letter));
+}
+motorSelect.value = 'A';
+
+function getMotor() {
+  const m = MOTOR_DATA[selectedMotorClass] || MOTOR_DATA.A;
+  const fill = virtualPropellantPercent / 100;
+  return {
+    thrust: m.thrust * (0.6 + 0.4 * fill),
+    burn: m.burn * (0.5 + 0.5 * fill),
+    propMass: m.propMass * fill
+  };
+}
+
+function updateMotorReadout() {
+  document.getElementById('propellantReadout').textContent =
+    `Class ${selectedMotorClass} · ${virtualPropellantPercent}% fill`;
+}
+
+document.getElementById('speedSelect').onchange = e => simulationSpeed = +e.target.value;
+motorSelect.onchange = e => { selectedMotorClass = e.target.value; updateMotorReadout(); if (programValid) generateJS(); };
+document.getElementById('propellantSlider').oninput = e => { virtualPropellantPercent = +e.target.value; updateMotorReadout(); if (programValid) generateJS(); };
+document.getElementById('telemetryToggle').onchange = e => showTelemetry = e.target.checked;
+
+function compileProgram() {
+  const input = document.getElementById('commandInput').value.toLowerCase();
+  events = [];
+
+  const hasApogee = /\b(apogee|apo|top|peak|highest|max(?:imum)?\s*(?:altitude|height)?|coast|burnout)\b/.test(input);
+  const dragAtApogee = (
+    /(?:at\s+)?(?:apogee|apo|top|peak|highest).{0,50}?(?:deploy|open|release|eject|pop|fire).{0,30}?(?:drag|drogue|pilot|small|first)/.test(input) ||
+    /(?:deploy|open|release|eject|pop|fire).{0,30}?(?:drag|drogue|pilot|small|first).{0,40}?(?:at\s+)?(?:apogee|apo|top|peak|highest)/.test(input) ||
+    /(?:drag|drogue|pilot)\s*(?:chute|parachute|para).{0,30}?(?:at\s+)?(?:apogee|apo|top|peak)/.test(input)
+  );
+  const dragAltMatch = input.match(/(?:drag|drogue|pilot|small|first)\s*(?:chute|parachute|para)?\s*(?:at|below|under|when\s+(?:below|under|at))?\s*(\d+(?:\.\d+)?)\s*(feet|foot|ft|meters|metres|m|meter)\b/);
+  const mainMatch = input.match(/(?:main|big|primary|second|landing)\s*(?:chute|parachute|para)?\s*(?:at|below|under|when\s+(?:below|under|at))?\s*(\d+(?:\.\d+)?)\s*(feet|foot|ft|meters|metres|m|meter)\b/);
+
+  function toMeters(m) {
+    if (!m) return null;
+    const v = +m[1];
+    return /\b(feet|foot|ft)\b/.test(m[2]) ? v * 0.3048 : v;
+  }
+
+  if (!hasApogee && !dragAtApogee && !dragAltMatch && !mainMatch) {
+    showError('Could not understand the plan. Try something like “at apogee deploy drag parachute, main parachute at 500 feet”.');
+    return;
+  }
+
+  if (dragAtApogee) {
+    events.push({ type: 'drag', altitude: Infinity, fired: false, atApogee: true });
+  } else if (dragAltMatch) {
+    events.push({ type: 'drag', altitude: toMeters(dragAltMatch), fired: false, atApogee: false });
+  }
+  if (mainMatch) {
+    events.push({ type: 'main', altitude: toMeters(mainMatch), fired: false, atApogee: false });
+  }
+
+  if (events.length === 0) {
+    showError('No parachute actions found. Try “deploy drag parachute at apogee” or “main parachute at 500 feet”.');
+    return;
+  }
+
+  events.sort((a, b) => (b.altitude || 0) - (a.altitude || 0));
+  programValid = true;
+  showProgram();
+  generateJS();
+}
+
+function showError(msg) {
+  programValid = false;
+  document.getElementById('programOutput').innerHTML = `<span style="color:#ff8c8c"><b>PROGRAM ERROR</b><br>${msg}</span>`;
+  document.getElementById('codeEditor').value = '// Fix the instructions and compile again.';
+}
+
+function showProgram() {
+  let html = '<div style="color:#8fd0ff;font-weight:bold;margin-bottom:10px">PROGRAM COMPILED SUCCESSFULLY</div>';
+  html += '<div style="background:#203b56;padding:10px;border-radius:7px"><b>WHEN:</b> Simulated apogee is reached</div>';
+  for (const e of events) {
+    const name = e.type === 'drag' ? 'DRAG PARACHUTE' : 'MAIN PARACHUTE';
+    if (e.atApogee) {
+      html += `<div style="margin-top:8px;padding:10px;background:#203b56;border-radius:7px"><b>WHEN:</b> Apogee<br><b>DO:</b> Deploy simulated ${name}</div>`;
+    } else {
+      const feet = (e.altitude / 0.3048).toFixed(1);
+      html += `<div style="margin-top:8px;padding:10px;background:#203b56;border-radius:7px"><b>WHEN:</b> Descending through ${feet} ft<br><b>DO:</b> Deploy simulated ${name}</div>`;
+    }
+  }
+  html += '<p style="color:#9bd4a4">Ready for simulated flight testing.</p>';
+  document.getElementById('programOutput').innerHTML = html;
+}
+
+function generateJS() {
+  let g = `// ROCKETLAB GENERATED PROGRAM — SIMULATOR ONLY\nconst flightProgram = {\n  startEvent: "APOGEE",\n  simulatorPreset: { motorClass: "${selectedMotorClass}", virtualPropellantPercent: ${virtualPropellantPercent} },\n  events: [\n`;
+  for (const e of events) {
+    const alt = e.atApogee ? 'null' : e.altitude.toFixed(3);
+    g += `    { type: "${e.type}", altitudeMeters: ${alt}, atApogee: ${!!e.atApogee}, fired: false },\n`;
+  }
+  g += `  ]\n};\n`;
+  document.getElementById('codeEditor').value = g;
+}
+
+function startFlight() {
+  if (!programValid) { showError('Compile a valid flight program first.'); return; }
+  resetFlight();
+  const motor = getMotor();
+  totalPropellant = motor.propMass;
+  propellantLeft = totalPropellant;
+  const mat = MATERIALS[selectedMaterial];
+  rocket.dryMass = 0.25 + mat.density * 0.08;
+  currentMass = rocket.dryMass + totalPropellant;
+  flying = true;
+}
+
+function resetFlight() {
+  flying = false;
+  paused = false;
+  recoveryArmed = false;
+  altitude = 0;
+  velocityY = 0;
+  elapsed = 0;
+  apogeeReached = false;
+  maxAltitude = 0;
+  rocket.position.set(0, 0.6, 0);
+  rocket.velocity.set(0, 0, 0);
+  rocket.quaternion.identity();
+  drogueDeployed = false;
+  mainDeployed = false;
+  if (parachuteGroup) parachuteGroup.visible = false;
+  flightLog = [];
+  flightHistory = [];
+  exploded = false;
+  currentG = 1;
+  mach = 0;
+  pressureHpa = 1013;
+  propellantLeft = 0;
+  totalPropellant = 0;
+  currentMass = rocket.dryMass;
+  camera.position.set(0, 8, 18);
+  orbitTheta = 0;
+  orbitPhi = 0.4;
+  orbitDist = 18;
+  for (const e of events) e.fired = false;
+  updateVisual();
+}
+
+function deploySimulated(type) {
+  if (type === 'drag' && !drogueDeployed) {
+    drogueDeployed = true;
+    flightLog.push('DRAG PARACHUTE DEPLOYED');
+    if (parachuteGroup) parachuteGroup.visible = true;
+  }
+  if (type === 'main' && !mainDeployed) {
+    mainDeployed = true;
+    flightLog.push('MAIN PARACHUTE DEPLOYED');
+    if (parachuteGroup) parachuteGroup.visible = true;
+  }
+}
+
+function runProgram() {
+  if (!recoveryArmed) return;
+  for (const e of events) {
+    if (e.fired) continue;
+    if (e.atApogee) {
+      e.fired = true;
+      deploySimulated(e.type);
+    } else if (velocityY < 0 && altitude <= e.altitude) {
+      e.fired = true;
+      deploySimulated(e.type);
+    }
+  }
+}
+
+function drawGraph() {
+  const canvas = document.getElementById('graph');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#0f2032';
+  ctx.fillRect(0, 0, w, h);
+  if (flightHistory.length < 2) return;
+
+  const maxT = Math.max(1, flightHistory[flightHistory.length - 1].t);
+  const maxAlt = Math.max(100, ...flightHistory.map(p => p.altFt));
+  const maxSpd = Math.max(10, ...flightHistory.map(p => p.speed));
+  const maxPress = Math.max(200, ...flightHistory.map(p => p.pressure || 1013));
+  const maxG = Math.max(2, ...flightHistory.map(p => Math.abs(p.g || 1)));
+
+  const x = t => 40 + (t / maxT) * (w - 60);
+  const yAlt = a => h - 30 - (a / maxAlt) * (h - 50);
+  const ySpd = s => h - 30 - (s / maxSpd) * (h - 50);
+  const yPress = p => h - 30 - ((p || 0) / maxPress) * (h - 50);
+  const yG = g => h - 30 - (Math.abs(g || 0) / maxG) * (h - 50);
+
+  ctx.strokeStyle = '#3a5a7a';
+  ctx.beginPath();
+  ctx.moveTo(40, 20); ctx.lineTo(40, h - 30); ctx.lineTo(w - 20, h - 30);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#4da6ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  flightHistory.forEach((p, i) => {
+    const px = x(p.t), py = yAlt(p.altFt);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ff9944';
+  ctx.beginPath();
+  flightHistory.forEach((p, i) => {
+    const px = x(p.t), py = ySpd(p.speed);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  ctx.strokeStyle = '#66dd88';
+  ctx.beginPath();
+  flightHistory.forEach((p, i) => {
+    const px = x(p.t), py = yPress(p.pressure);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ff66aa';
+  ctx.beginPath();
+  flightHistory.forEach((p, i) => {
+    const px = x(p.t), py = yG(p.g);
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#8fcfff';
+  ctx.font = '11px Arial';
+  ctx.fillText('Alt ' + maxAlt.toFixed(0) + ' ft', 45, 18);
+  ctx.fillStyle = '#ff9944';
+  ctx.fillText('Spd', w - 280, 18);
+  ctx.fillStyle = '#66dd88';
+  ctx.fillText('Press', w - 200, 18);
+  ctx.fillStyle = '#ff66aa';
+  ctx.fillText('G ' + maxG.toFixed(1), w - 120, 18);
+}
+
+function updateFlight(dt) {
+  if (!flying || paused || exploded) return;
+  const motor = getMotor();
+  const steps = Math.max(1, Math.ceil((dt * simulationSpeed) / 0.02));
+  const stepDt = (dt * simulationSpeed) / steps;
+
+  for (let i = 0; i < steps; i++) {
+    const atm = atmosphere(Math.max(0, altitude));
+    pressureHpa = atm.p / 100;
+
+    let thrust = 0;
+    if (propellantLeft > 0 && elapsed < motor.burn) {
+      thrust = motor.thrust;
+      const dm = (totalPropellant / motor.burn) * stepDt;
+      propellantLeft = Math.max(0, propellantLeft - dm);
+      currentMass = rocket.dryMass + propellantLeft;
+    }
+
+    const windRad = THREE.MathUtils.degToRad(windDir);
+    const windX = Math.sin(windRad) * windSpeed;
+    const windZ = Math.cos(windRad) * windSpeed;
+    const relVx = -windX;
+    const relVy = velocityY;
+    const relVz = -windZ;
+    const relSpeed = Math.sqrt(relVx * relVx + relVy * relVy + relVz * relVz);
+    mach = relSpeed / atm.a;
+
+    const area = Math.PI * rocketDesign.bodyDiam * rocketDesign.bodyDiam * 0.25;
+    let para = null;
+    if (mainDeployed) para = 'main';
+    else if (drogueDeployed) para = 'drogue';
+    const cd = cdMach(mach, para);
+    const dragMag = 0.5 * atm.rho * relSpeed * relSpeed * cd * area;
+    const dragY = relSpeed > 0.1 ? -(relVy / relSpeed) * dragMag : 0;
+
+    const netForceY = thrust - currentMass * G0 + dragY;
+    const accY = netForceY / currentMass;
+    currentG = accY / G0;
+
+    if (altitude > 5 && turbulence > 0.5) {
+      currentG += (Math.random() - 0.5) * turbulence * 0.8;
+    }
+
+    velocityY += accY * stepDt;
+    altitude += velocityY * stepDt;
+    if (altitude < 0) altitude = 0;
+    elapsed += stepDt;
+    if (altitude > maxAltitude) maxAltitude = altitude;
+
+    if (altitude > 1) {
+      const turb = (Math.random() - 0.5) * turbulence * 0.3;
+      rocket.position.x += (windX * 0.4 + turb) * stepDt;
+      rocket.position.z += (windZ * 0.4 + turb * 0.6) * stepDt;
+      rocket.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        turb * 0.06, turb * 0.04, turb * 0.03, 'YXZ'
+      )));
+    }
+
+    if (flightHistory.length === 0 || elapsed - flightHistory[flightHistory.length - 1].t > 0.08) {
+      flightHistory.push({
+        t: elapsed,
+        altFt: altitude / 0.3048,
+        speed: Math.abs(velocityY),
+        pressure: pressureHpa,
+        g: Math.abs(currentG)
+      });
+      if (flightHistory.length > 500) flightHistory.shift();
+    }
+
+    if (!exploded && Math.abs(currentG) > getMaxG() && altitude > 5) {
+      exploded = true;
+      flying = false;
+      flightLog.push(`STRUCTURAL FAILURE — ${getMaxG()}G EXCEEDED (${MATERIALS[selectedMaterial].name})`);
+      if (rocketMesh) {
+        rocketMesh.traverse(c => {
+          if (c.isMesh) c.material.color.setHex(0xff4400);
+        });
+      }
+    }
+
+    if (!apogeeReached && maxAltitude > 12 && velocityY < -0.4 && altitude < maxAltitude - 0.8) {
+      apogeeReached = true;
+      recoveryArmed = true;
+      flightLog.push('APOGEE DETECTED — PROGRAM STARTED');
+      for (const e of events) {
+        if (e.atApogee && !e.fired) {
+          e.fired = true;
+          deploySimulated(e.type);
+        }
+      }
+    }
+    runProgram();
+
+    if (altitude <= 0 && elapsed > 0.8) {
+      altitude = 0;
+      velocityY = 0;
+      flying = false;
+      flightLog.push('SIMULATED LANDING');
+    }
+  }
+
+  rocket.position.y = 0.6 + altitude;
+  updateVisual();
+}
+
+document.getElementById('compileBtn').onclick = compileProgram;
+document.getElementById('testBtn').onclick = startFlight;
+document.getElementById('pauseBtn').onclick = () => paused = !paused;
+document.getElementById('resetBtn').onclick = resetFlight;
+
+let last = performance.now();
+const telemetryEl = document.createElement('div');
+telemetryEl.id = 'telemetry';
+viewport.appendChild(telemetryEl);
+const logEl = document.createElement('div');
+logEl.id = 'eventLog';
+viewport.appendChild(logEl);
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  updateFlight(dt);
+  drawGraph();
+
+  updateCameraOrbit();
+
+  if (showTelemetry) {
+    telemetryEl.style.display = 'block';
+    telemetryEl.innerHTML = `<b>ROCKETLAB SIMULATOR</b><br>
+      Altitude: ${(altitude / 0.3048).toFixed(1)} ft<br>
+      Speed: ${Math.abs(velocityY).toFixed(1)} m/s<br>
+      Mach: ${mach.toFixed(2)}<br>
+      Pressure: ${pressureHpa.toFixed(0)} hPa<br>
+      G-force: ${Math.abs(currentG).toFixed(1)} / ${getMaxG()} G<br>
+      Material: ${MATERIALS[selectedMaterial].name}<br>
+      Mass: ${currentMass.toFixed(3)} kg<br>
+      Wind: ${windSpeed.toFixed(1)} m/s @ ${windDir}°<br>
+      Apogee: ${apogeeReached ? 'DETECTED' : 'WAITING'}<br>
+      Drogue: ${drogueDeployed ? 'DEPLOYED' : 'STOWED'}<br>
+      Main: ${mainDeployed ? 'DEPLOYED' : 'STOWED'}<br>
+      Motor: ${selectedMotorClass}<br>
+      Propellant: ${virtualPropellantPercent}%`;
+    logEl.style.display = 'block';
+    logEl.innerHTML = '<b>FLIGHT EVENT LOG</b><br>' + flightLog.slice(-6).join('<br>');
+  } else {
+    telemetryEl.style.display = 'none';
+    logEl.style.display = 'none';
+  }
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+window.addEventListener('resize', resizeRenderer);
+
+window.addEventListener('keydown', e => {
+  const tag = document.activeElement?.tagName?.toLowerCase();
+  if (tag === 'textarea' || tag === 'input' || tag === 'select') return;
+  if (e.code === 'Space') { e.preventDefault(); if (!flying) startFlight(); }
+  if (e.key === 'p' || e.key === 'P') paused = !paused;
+  if (e.key === 'r' || e.key === 'R') resetFlight();
+});
+
+const notesArea = document.getElementById('notesArea');
+const notesStatus = document.getElementById('notesStatus');
+notesArea.value = localStorage.getItem('rocketlabNotes') || '';
+
+document.getElementById('notesUnlock').onclick = () => {
+  if (document.getElementById('notesPass').value === NOTES_PASS) {
+    notesArea.disabled = false;
+    notesStatus.textContent = 'Unlocked — notes will save automatically.';
+  } else {
+    notesStatus.textContent = 'Wrong passcode.';
+  }
+};
+notesArea.oninput = () => {
+  if (!notesArea.disabled) localStorage.setItem('rocketlabNotes', notesArea.value);
+};
+
+compileProgram();
+updateMotorReadout();
+updateBuilderLabels();
+document.getElementById('materialSelect').dispatchEvent(new Event('change'));
+</script>
+</body>
+</html>
